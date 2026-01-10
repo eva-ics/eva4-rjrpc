@@ -536,7 +536,7 @@ impl JsonRpcBatch {
         Ok(if self.requests.is_empty() {
             None
         } else if self.single {
-            if let Some(v) = self.requests.get(0) {
+            if let Some(v) = self.requests.first() {
                 Some(pack_data(v, enc)?)
             } else {
                 None
@@ -557,7 +557,7 @@ impl JsonRpcBatch {
         Ok(if self.responses.is_empty() {
             None
         } else if self.single {
-            if let Some(v) = self.responses.get(0) {
+            if let Some(v) = self.responses.first() {
                 Some(pack_data(&v, enc)?)
             } else {
                 None
@@ -599,7 +599,7 @@ impl JsonRpcBatch {
                     self.single = true;
                 }
             }
-        };
+        }
         for r in &self.requests {
             if !r.is_valid() {
                 return Err(JsonRpcError::invalid_request(ERR_INVALID_REQUEST));
@@ -643,7 +643,7 @@ impl JsonRpcBatch {
                     self.single = true;
                 }
             }
-        };
+        }
         Ok(())
     }
 }
@@ -695,12 +695,9 @@ pub async fn jrpc_stream_worker<T, F, Fut>(
             Ok(_) => {
                 let mut batch = JsonRpcBatch::new(meta.clone());
                 batch.encoding = encoding;
-                match batch.unpack_requests(&buf, None) {
-                    Ok(_) => {}
-                    Err(e) => {
-                        debug!("JSON RPC payload unpack error {}", e);
-                        break;
-                    }
+                if let Err(e) = batch.unpack_requests(&buf, None) {
+                    debug!("JSON RPC payload unpack error {}", e);
+                    break;
                 }
                 #[allow(clippy::redundant_closure)]
                 batch.process(|x, m| processor(x, m)).await;
@@ -721,13 +718,10 @@ pub async fn jrpc_stream_worker<T, F, Fut>(
                     #[allow(clippy::cast_possible_truncation)]
                     response.extend((resp.len() as u32).to_le_bytes());
                     response.extend(resp);
-                    match stream.write_all(&response).await {
-                        Ok(_) => {}
-                        Err(e) => {
-                            debug!("JSON RPC API response write error {}", e);
-                            break;
-                        }
-                    };
+                    if let Err(e) = stream.write_all(&response).await {
+                        debug!("JSON RPC API response write error {}", e);
+                        break;
+                    }
                 }
             }
             Err(e) => {

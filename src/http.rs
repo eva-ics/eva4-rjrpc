@@ -2,8 +2,8 @@ use crate::prelude::*;
 use crate::{JsonRpcError, JsonRpcRequestMeta};
 use eva_common::value::Value;
 use hyper::{
-    client::connect::HttpConnector, header::HeaderValue, http, Body, Client, Method, Request,
-    Response, StatusCode,
+    Body, Client, Method, Request, Response, StatusCode, client::connect::HttpConnector,
+    header::HeaderValue, http,
 };
 use std::collections::BTreeMap;
 use std::convert::{TryFrom, TryInto};
@@ -130,7 +130,7 @@ impl HyperJsonRpcClient {
         method: &str,
         params: Option<Value>,
     ) -> Result<JsonRpcResponse, JsonRpcError> {
-        if self.id == std::u32::MAX {
+        if self.id == u32::MAX {
             self.id = 0;
         }
         self.id += 1;
@@ -218,7 +218,7 @@ impl HyperJsonRpcServer {
     ///
     /// Will return `Err` if failed to build the http response
     #[allow(clippy::too_many_lines)]
-    pub async fn process<'de, F, Fut>(
+    pub async fn process<F, Fut>(
         &self,
         mut processor: F,
         parts: &http::request::Parts,
@@ -290,12 +290,11 @@ impl HyperJsonRpcServer {
             .and_then(|v| v.to_str().ok())
             .map(ToOwned::to_owned);
         let mut meta = JsonRpcRequestMeta::http(ip, user_agent, credentials, key);
-        if let Some(header_name) = &self.external_token_header {
-            if let Some(token) = parts.headers.get(header_name) {
-                if let Ok(token_str) = token.to_str() {
-                    meta.set_external_token(token_str.to_owned());
-                }
-            }
+        if let Some(header_name) = &self.external_token_header
+            && let Some(token) = parts.headers.get(header_name)
+            && let Ok(token_str) = token.to_str()
+        {
+            meta.set_external_token(token_str.to_owned());
         }
         match parts.method {
             Method::GET => {
@@ -364,17 +363,14 @@ impl HyperJsonRpcServer {
                 };
                 batch = JsonRpcBatch::new(meta);
                 batch.encoding = encoding;
-                match batch.unpack_requests(b.as_ref(), None) {
-                    Ok(_) => {}
-                    Err(e) => {
-                        return response!(StatusCode::BAD_REQUEST, format!("{}", e));
-                    }
-                };
+                if let Err(e) = batch.unpack_requests(b.as_ref(), None) {
+                    return response!(StatusCode::BAD_REQUEST, format!("{}", e));
+                }
             }
             _ => {
                 return response!(StatusCode::NOT_IMPLEMENTED, "Method not implemented");
             }
-        };
+        }
         #[allow(clippy::redundant_closure)]
         batch.process(|x, m| processor(x, m)).await;
         if let Some(mut jexception) = batch.take_jexception() {
