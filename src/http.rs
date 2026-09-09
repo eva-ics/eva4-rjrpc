@@ -35,8 +35,6 @@ pub struct HyperJsonRpcClient {
     encoding: Encoding,
     id: u32,
     timeout: Duration,
-    http2: bool,
-    http2_keep_alive_interval: Option<Duration>,
 }
 
 macro_rules! http_request {
@@ -83,8 +81,6 @@ impl HyperJsonRpcClient {
             id: 1,
             client: Client::new(),
             timeout: Duration::from_secs(3600),
-            http2: false,
-            http2_keep_alive_interval: None,
         }
     }
 
@@ -95,16 +91,8 @@ impl HyperJsonRpcClient {
 
     fn rebuild_client(&mut self) {
         self.client = Client::builder()
-            .http2_only(self.http2)
-            .http2_keep_alive_interval(self.http2_keep_alive_interval)
             .pool_idle_timeout(self.timeout)
             .build_http();
-    }
-
-    pub fn force_http2(&mut self, keep_alive_interval: Duration) {
-        self.http2 = true;
-        self.http2_keep_alive_interval = Some(keep_alive_interval);
-        self.rebuild_client();
     }
 
     /// # Errors
