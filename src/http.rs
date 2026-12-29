@@ -1,9 +1,12 @@
 use crate::prelude::*;
 use crate::{JsonRpcError, JsonRpcRequestMeta};
+use axum::body::Body;
 use eva_common::value::Value;
-use hyper::{
-    Body, Client, Method, Request, Response, StatusCode, client::connect::HttpConnector,
-    header::HeaderValue, http,
+use http_body_util::BodyExt;
+use hyper::{Method, Request, Response, StatusCode, body::Bytes, header::HeaderValue, http};
+use hyper_util::{
+    client::legacy::{Client, connect::HttpConnector},
+    rt::TokioExecutor,
 };
 use std::collections::BTreeMap;
 use std::convert::{TryFrom, TryInto};
@@ -30,7 +33,7 @@ impl TryFrom<&HeaderValue> for Encoding {
 }
 
 pub struct HyperJsonRpcClient {
-    client: Client<HttpConnector>,
+    client: Client<HttpConnector, Body>,
     uri: String,
     encoding: Encoding,
     id: u32,
@@ -47,8 +50,8 @@ macro_rules! http_request {
         {
             Ok(req) => match $client.request(req).await {
                 Ok(v) => match v.status() {
-                    StatusCode::OK => match hyper::body::to_bytes(v).await {
-                        Ok(v) => Some(v),
+                    StatusCode::OK => match v.into_body().collect().await {
+                        Ok(v) => Some(v.to_bytes()),
                         Err(e) => {
                             return Err(JsonRpcError::internal_rpc(e));
                         }
@@ -79,7 +82,7 @@ impl HyperJsonRpcClient {
             uri: uri.to_owned(),
             encoding,
             id: 1,
-            client: Client::new(),
+            client: Client::builder(TokioExecutor::new()).build_http(),
             timeout: Duration::from_secs(3600),
         }
     }
@@ -90,7 +93,7 @@ impl HyperJsonRpcClient {
     }
 
     fn rebuild_client(&mut self) {
-        self.client = Client::builder()
+        self.client = Client::builder(TokioExecutor::new())
             .pool_idle_timeout(self.timeout)
             .build_http();
     }
@@ -210,7 +213,7 @@ impl HyperJsonRpcServer {
         &self,
         mut processor: F,
         parts: &http::request::Parts,
-        body: Body,
+        body: impl hyper::body::Body<Data = Bytes, Error: std::fmt::Display>,
         ip: IpAddr,
     ) -> Result<Response<Body>, http::Error>
     where
@@ -334,8 +337,8 @@ impl HyperJsonRpcServer {
                 batch.add(request);
             }
             Method::POST => {
-                let b = match hyper::body::to_bytes(body).await {
-                    Ok(v) => v,
+                let b = match body.collect().await {
+                    Ok(v) => v.to_bytes(),
                     Err(e) => {
                         return response!(StatusCode::BAD_REQUEST, format!("{}", e));
                     }
@@ -387,7 +390,7 @@ impl HyperJsonRpcServer {
         } else {
             Response::builder()
                 .status(StatusCode::NO_CONTENT)
-                .body(Body::from(String::new()))?
+                .body(Body::empty())?
         })
     }
 
